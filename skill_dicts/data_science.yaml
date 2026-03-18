@@ -1,0 +1,11 @@
+skills:
+  - name: "Python"
+    synonyms: ["python3", "Python3"]
+  - name: "TensorFlow"
+    synonyms: ["TF", "tensorflow"]
+  - name: "Machine Learning"
+    synonyms: ["ML", "machine-learning"]
+  - name: "Pandas"
+    synonyms: ["pandas"]
+  - name: "R"
+    synonyms: ["R language", "R-lang"]

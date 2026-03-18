@@ -1,0 +1,41 @@
+skills:
+  - name: "Python"
+    synonyms: ["python3", "Python3"]
+  - name: "R"
+    synonyms: ["R language", "R-lang"]
+  - name: "MATLAB"
+    synonyms: ["matlab"]
+  - name: "LaTeX"
+    synonyms: ["latex", "TeX"]
+  - name: "Machine Learning"
+    synonyms: ["ML", "machine-learning"]
+  - name: "Deep Learning"
+    synonyms: ["DL", "deep-learning", "neural networks"]
+  - name: "NLP"
+    synonyms: ["Natural Language Processing", "nlp", "computational linguistics"]
+  - name: "Computer Vision"
+    synonyms: ["CV", "image recognition"]
+  - name: "Reinforcement Learning"
+    synonyms: ["RL", "reinforcement-learning"]
+  - name: "Statistical Analysis"
+    synonyms: ["statistics", "statistical modeling", "biostatistics"]
+  - name: "TensorFlow"
+    synonyms: ["TF", "tensorflow"]
+  - name: "PyTorch"
+    synonyms: ["pytorch"]
+  - name: "Publication Record"
+    synonyms: ["published papers", "peer-reviewed", "first-author"]
+  - name: "Grant Writing"
+    synonyms: ["research funding", "grant proposals"]
+  - name: "HPC"
+    synonyms: ["high performance computing", "cluster computing", "supercomputing"]
+  - name: "Linux"
+    synonyms: ["linux", "Unix", "ubuntu"]
+  - name: "Git"
+    synonyms: ["git", "version control", "GitHub"]
+  - name: "Data Visualization"
+    synonyms: ["matplotlib", "seaborn", "ggplot", "plotting"]
+  - name: "Experimental Design"
+    synonyms: ["experiment design", "A/B testing", "hypothesis testing"]
+  - name: "Scientific Writing"
+    synonyms: ["technical writing", "academic writing", "research papers"]

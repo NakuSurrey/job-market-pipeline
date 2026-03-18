@@ -1,0 +1,11 @@
+skills:
+  - name: "React"
+    synonyms: ["ReactJS", "React.js", "react"]
+  - name: "Node.js"
+    synonyms: ["NodeJS", "node", "Node"]
+  - name: "TypeScript"
+    synonyms: ["TS", "typescript"]
+  - name: "PostgreSQL"
+    synonyms: ["Postgres", "psql", "postgres"]
+  - name: "CSS"
+    synonyms: ["CSS3", "Cascading Style Sheets"]

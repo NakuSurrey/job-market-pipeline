@@ -1,0 +1,11 @@
+curl-cffi
+beautifulsoup4
+spacy
+pydantic
+psycopg2-binary
+pyyaml
+python-dotenv
+requests
+streamlit
+plotly
+pandas

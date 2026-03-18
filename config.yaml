@@ -1,0 +1,26 @@
+# ===================================
+# Job Market Pipeline Configuration
+# ===================================
+
+search_type: "internship"
+
+keywords:
+  - "Software Engineer Intern"
+  - "Data Science Intern"
+  - "Machine Learning Intern"
+  - "Placement Year"
+  - "Industrial Placement"
+
+location: "United Kingdom"
+
+job_type: "any"
+
+skill_dictionary: "data_science"
+
+platform: "linkedin"
+
+max_pages: 4
+
+alerts:
+  enabled: true
+  channel: "discord"
