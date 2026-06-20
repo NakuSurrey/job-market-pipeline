@@ -1,0 +1,55 @@
+version: "3.8"
+
+services:
+
+  db:
+    image: postgres:15-alpine
+    container_name: job-market-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pipeline_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pipeline_secret_2026}
+      POSTGRES_DB: job_market
+    volumes:
+      - job-market-pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - job-market-internal
+    # NO ports published — only reachable from inside the Docker network
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    container_name: job-market-dashboard
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8530:8501"
+    environment:
+      DATABASE_URL: "postgresql://pipeline_user:${POSTGRES_PASSWORD:-pipeline_secret_2026}@db:5432/job_market"
+    depends_on:
+      - db
+    networks:
+      - job-market-internal
+
+  pipeline:
+    build:
+      context: .
+      dockerfile: Dockerfile.pipeline
+    container_name: job-market-pipeline
+    restart: "no"
+    command: echo "Pipeline ready — triggered by cron"
+    environment:
+      DATABASE_URL: "postgresql://pipeline_user:${POSTGRES_PASSWORD:-pipeline_secret_2026}@db:5432/job_market"
+      WEBHOOK_URL: "${WEBHOOK_URL:-}"
+    depends_on:
+      - db
+    networks:
+      - job-market-internal
+
+volumes:
+  job-market-pgdata:
+
+networks:
+  job-market-internal:
+    driver: bridge

@@ -15,8 +15,7 @@ REM
 REM ============================================================
 
 REM ---- EDIT THIS PATH to match your project location ----
-set PROJECT_DIR=C:\Users\YourName\path\to\job-market-pipeline
-
+set PROJECT_DIR=C:\development\companies\vibe coding projects\vibe coding 4\job-market-pipeline
 REM ---- Change to project directory (handles cross-drive paths) ----
 cd /d "%PROJECT_DIR%"
 

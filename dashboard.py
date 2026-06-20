@@ -1,32 +1,10 @@
 # dashboard.py
 # ============================================================
-# Phase 5: Job Market Intelligence Dashboard (Polished)
+# Job Market Intelligence Dashboard — V2
 # ============================================================
-#
-# PURPOSE:
-#   Reads from the PostgreSQL database populated by the pipeline
-#   and displays interactive Plotly charts, delta metrics, and tables.
-#   This is the "glass-walled showroom" — the visible face of
-#   everything Phases 1-4 built behind the scenes.
-#
-# HOW TO RUN:
-#   streamlit run dashboard.py
-#
-# EXECUTION MODEL:
-#   Streamlit re-runs this ENTIRE script on every user interaction.
-#   Caching (cache_data) prevents expensive database queries from
-#   repeating unnecessarily. Per-query connections avoid Supabase
-#   idle timeout issues.
-#
-# CHANGES FROM PREVIOUS VERSION:
-#   - Plotly Express replaces st.bar_chart / st.line_chart
-#   - Horizontal bar charts for skills and locations
-#   - Line chart with markers and unified hover
-#   - Delta indicator on "New Today" metric (vs yesterday)
-#   - New "Top Locations" chart section
-#   - Per-query DB connections (Supabase idle timeout fix)
-#   - Three-row layout: charts → locations → tables
-#
+# Category-based view: filter by Graduate / Entry / Internship / Mid
+# Shows: job descriptions, employer requirements, companies hiring
+# Connects via DATABASE_URL (Docker PostgreSQL or Supabase)
 # ============================================================
 
 import streamlit as st
@@ -35,56 +13,13 @@ import psycopg2
 import plotly.express as px
 from dotenv import load_dotenv
 import os
+import re
 
-# ---- Load secrets ----
-# Works in BOTH environments:
-#   Local:  load_dotenv() reads .env file → os.getenv() finds it
-#   Cloud:  no .env file (load_dotenv silently does nothing) →
-#           os.getenv() finds it from Streamlit Cloud's secrets injection
-#           Falls back to st.secrets if os.getenv returns None
 load_dotenv()
-
 DATABASE_URL = os.getenv("DATABASE_URL")
-if not DATABASE_URL:
-    try:
-        DATABASE_URL = st.secrets["DATABASE_URL"]
-    except (KeyError, FileNotFoundError):
-        st.error("DATABASE_URL not found. Set it in .env (local) or Streamlit Cloud secrets.")
-        st.stop()
-
 
 # ============================================================
-# DATABASE LAYER — Per-Query Connection + Cached Results
-# ============================================================
-
-@st.cache_data(ttl=3600)
-def run_query(query):
-    """
-    Run a SQL query and return results as a pandas DataFrame.
-
-    Opens a fresh connection per query, then closes it immediately.
-    This avoids Supabase free-tier idle timeout (kills connections
-    after ~30-60 seconds of inactivity).
-
-    Results are cached for 1 hour (3600s). Since our pipeline runs
-    daily, data changes at most once per day — 1 hour TTL means:
-    - Users get fast interactions (cache hits)
-    - Data refreshes within an hour of a pipeline run
-    - Database gets hit at most once/hour per unique query
-
-    The cache key is the exact query string — same SQL = cache hit,
-    different SQL (e.g., new WHERE clause) = cache miss + fresh query.
-    """
-    conn = psycopg2.connect(DATABASE_URL)
-    try:
-        df = pd.read_sql(query, conn)
-    finally:
-        conn.close()
-    return df
-
-
-# ============================================================
-# PAGE CONFIG — Must be the FIRST Streamlit call
+# PAGE CONFIG — must be first Streamlit call
 # ============================================================
 
 st.set_page_config(
@@ -93,231 +28,358 @@ st.set_page_config(
     layout="wide",
 )
 
+# ============================================================
+# DATABASE CONNECTION
+# ============================================================
+
+if not DATABASE_URL:
+    try:
+        DATABASE_URL = st.secrets["DATABASE_URL"]
+    except (KeyError, FileNotFoundError):
+        st.error("DATABASE_URL not found. Set it as an environment variable or in Streamlit secrets.")
+        st.stop()
+
+
+@st.cache_data(ttl=3600)
+def run_query(query, params=None):
+    """Fresh connection per query, cache results for 1 hour."""
+    conn = psycopg2.connect(DATABASE_URL)
+    try:
+        if params:
+            df = pd.read_sql(query, conn, params=params)
+        else:
+            df = pd.read_sql(query, conn)
+    finally:
+        conn.close()
+    return df
+
+
+# ============================================================
+# REQUIREMENTS EXTRACTION HELPER
+# ============================================================
+
+def extract_requirements(description):
+    """
+    Extracts the requirements/qualifications section from a job description.
+    Looks for common section headers and grabs content until the next section.
+    Returns None if no clear requirements section is found.
+    """
+    if not description:
+        return None
+
+    # Common headers that introduce requirements
+    header_patterns = [
+        r'requirements?\s*[:：\-\n]',
+        r'qualifications?\s*[:：\-\n]',
+        r'what\s+we\'?re\s+looking\s+for\s*[:：\-\n]?',
+        r'what\s+you\'?ll\s+(?:need|bring)\s*[:：\-\n]?',
+        r'about\s+you\s*[:：\-\n]?',
+        r'who\s+you\s+are\s*[:：\-\n]?',
+        r'essential\s+(?:skills|experience|criteria)\s*[:：\-\n]?',
+        r'(?:must|should)\s+have\s*[:：\-\n]?',
+        r'ideal\s+candidate\s*[:：\-\n]?',
+        r'you\s+(?:will|should)\s+have\s*[:：\-\n]?',
+        r'your\s+(?:skills|experience|background)\s*[:：\-\n]?',
+        r'key\s+skills?\s*[:：\-\n]?',
+        r'skills?\s+(?:and|&)\s+experience\s*[:：\-\n]?',
+    ]
+
+    # Patterns that typically END a requirements section
+    end_patterns = r'(?:benefits?|what\s+we\s+offer|perks?|about\s+(?:us|the\s+company|the\s+team|the\s+role)|responsibilit|how\s+to\s+apply|salary|compensation|package|why\s+join|nice\s+to\s+have|desirable|bonus\s+(?:skills|points))\s*[:：\-\n]?'
+
+    for header in header_patterns:
+        pattern = re.compile(
+            r'(?:^|\n)\s*(?:#+\s*)?' + header + r'\s*\n?(.*?)(?=\n\s*(?:#+\s*)?' + end_patterns + r'|\Z)',
+            re.IGNORECASE | re.DOTALL
+        )
+        match = pattern.search(description)
+        if match:
+            text = match.group(1).strip()
+            if len(text) > 30:
+                return text[:2000]
+
+    return None
+
+
+# ============================================================
+# TITLE
+# ============================================================
+
 st.title("📊 Job Market Intelligence Dashboard")
-
-
-# ============================================================
-# SUMMARY METRICS — The big numbers at the top
-# ============================================================
-
-total_jobs = run_query("SELECT COUNT(*) AS n FROM jobs")
-today_jobs = run_query(
-    "SELECT COUNT(*) AS n FROM jobs "
-    "WHERE first_seen::date = CURRENT_DATE"
-)
-yesterday_jobs = run_query(
-    "SELECT COUNT(*) AS n FROM jobs "
-    "WHERE first_seen::date = CURRENT_DATE - INTERVAL '1 day'"
-)
-unique_companies = run_query(
-    "SELECT COUNT(DISTINCT company) AS n FROM jobs"
-)
-unique_skills = run_query(
-    "SELECT COUNT(DISTINCT skill) AS n FROM jobs, unnest(skills) AS skill"
-)
-
-today_count = int(today_jobs["n"][0])
-yesterday_count = int(yesterday_jobs["n"][0])
-
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("Total Jobs", int(total_jobs["n"][0]))
-col2.metric(
-    "New Today",
-    today_count,
-    delta=f"{today_count - yesterday_count} vs yesterday",
-)
-col3.metric("Companies", int(unique_companies["n"][0]))
-col4.metric("Unique Skills", int(unique_skills["n"][0]))
-
-st.divider()
-
+st.caption("Filter by category to explore what employers are looking for")
 
 # ============================================================
-# SIDEBAR FILTERS — User controls that slice all chart data
+# SIDEBAR — CATEGORY CHECKBOXES + FILTERS
 # ============================================================
 
 st.sidebar.header("🔍 Filters")
 
-# Populate dropdown options from the database
-all_locations = run_query(
-    "SELECT DISTINCT location FROM jobs "
-    "WHERE location IS NOT NULL ORDER BY location"
-)
-all_companies = run_query(
-    "SELECT DISTINCT company FROM jobs ORDER BY company"
-)
-
-selected_location = st.sidebar.selectbox(
-    "Location",
-    options=["All"] + all_locations["location"].tolist(),
-)
-
-selected_company = st.sidebar.selectbox(
-    "Company",
-    options=["All"] + all_companies["company"].tolist(),
-)
-
-# ---- Build dynamic WHERE clause from filter selections ----
-where_clauses = []
-if selected_location != "All":
-    where_clauses.append(f"location = '{selected_location}'")
-if selected_company != "All":
-    where_clauses.append(f"company = '{selected_company}'")
-
-where_sql = "WHERE " + " AND ".join(where_clauses) if where_clauses else ""
-
-
-# ============================================================
-# CHARTS ROW — Top Skills (bar) + Jobs Over Time (line)
-# ============================================================
-
-chart_left, chart_right = st.columns(2)
-
-# ---- Top Skills Bar Chart (Plotly) ----
-with chart_left:
-    st.subheader("🏆 Top 20 In-Demand Skills")
-    top_skills = run_query(
-        f"SELECT skill, COUNT(*) AS demand "
-        f"FROM jobs, unnest(skills) AS skill "
-        f"{where_sql} "
-        f"GROUP BY skill "
-        f"ORDER BY demand DESC "
-        f"LIMIT 20"
+# Get available categories from database
+try:
+    categories_df = run_query(
+        "SELECT DISTINCT search_type FROM jobs WHERE search_type IS NOT NULL ORDER BY search_type"
     )
-    if top_skills.empty:
-        st.info("No data matches the current filters.")
+    available_categories = categories_df["search_type"].tolist()
+except Exception:
+    available_categories = []
+
+if not available_categories:
+    st.warning("No job data found in the database. Run the pipeline first to populate data.")
+    st.stop()
+
+# Category checkboxes
+st.sidebar.subheader("Job Category")
+selected_categories = []
+for cat in available_categories:
+    display_name = {
+        "internship": "🎓 Internship / Placement",
+        "graduate": "🎯 Graduate Roles",
+        "entry": "💼 Entry Level",
+        "mid": "🚀 Mid Level",
+    }.get(cat, cat.title())
+    if st.sidebar.checkbox(display_name, value=True, key=f"cat_{cat}"):
+        selected_categories.append(cat)
+
+if not selected_categories:
+    st.warning("Select at least one category from the sidebar.")
+    st.stop()
+
+# Location filter
+locations_df = run_query(
+    "SELECT DISTINCT location FROM jobs WHERE location IS NOT NULL AND search_type = ANY(%s) ORDER BY location",
+    (selected_categories,)
+)
+location_options = ["All Locations"] + locations_df["location"].tolist()
+selected_location = st.sidebar.selectbox("📍 Location", location_options)
+
+# Build filter
+if selected_location == "All Locations":
+    location_filter = ""
+    query_params = (selected_categories,)
+else:
+    location_filter = " AND location = %s"
+    query_params = (selected_categories, selected_location)
+
+
+# ============================================================
+# SUMMARY METRICS
+# ============================================================
+
+base_where = f"WHERE search_type = ANY(%s){location_filter}"
+
+total_jobs = run_query(f"SELECT COUNT(*) AS n FROM jobs {base_where}", query_params)
+total_companies = run_query(f"SELECT COUNT(DISTINCT company) AS n FROM jobs {base_where}", query_params)
+total_locations = run_query(f"SELECT COUNT(DISTINCT location) AS n FROM jobs {base_where}", query_params)
+
+# Per-category counts
+category_counts = run_query(
+    f"SELECT search_type, COUNT(*) AS n FROM jobs {base_where} GROUP BY search_type ORDER BY n DESC",
+    query_params
+)
+
+col1, col2, col3 = st.columns(3)
+col1.metric("Total Jobs", int(total_jobs["n"].iloc[0]))
+col2.metric("Companies", int(total_companies["n"].iloc[0]))
+col3.metric("Locations", int(total_locations["n"].iloc[0]))
+
+# Show per-category counts as small badges
+if not category_counts.empty:
+    badge_cols = st.columns(len(category_counts))
+    for i, row in category_counts.iterrows():
+        cat_emoji = {"internship": "🎓", "graduate": "🎯", "entry": "💼", "mid": "🚀"}.get(row["search_type"], "📋")
+        badge_cols[i].metric(f"{cat_emoji} {row['search_type'].title()}", int(row["n"]))
+
+st.divider()
+
+# ============================================================
+# TABS — Job Listings | Companies | Requirements Overview
+# ============================================================
+
+tab1, tab2, tab3 = st.tabs(["📋 Job Listings", "🏢 Companies", "📊 Requirements Overview"])
+
+# ---- TAB 1: JOB LISTINGS ----
+with tab1:
+    # Search within results
+    search_term = st.text_input("🔎 Search jobs by title, company, or keyword", "")
+
+    search_filter = ""
+    if search_term:
+        search_filter = " AND (title ILIKE %s OR company ILIKE %s OR description ILIKE %s)"
+        search_pattern = f"%{search_term}%"
+        if selected_location == "All Locations":
+            listing_params = (selected_categories, search_pattern, search_pattern, search_pattern)
+        else:
+            listing_params = (selected_categories, selected_location, search_pattern, search_pattern, search_pattern)
     else:
+        listing_params = query_params
+
+    jobs_df = run_query(
+        f"""SELECT title, company, location, search_type, description, skills, date_posted
+            FROM jobs {base_where}{search_filter}
+            ORDER BY first_seen DESC
+            LIMIT 100""",
+        listing_params
+    )
+
+    if jobs_df.empty:
+        st.info("No jobs match the current filters.")
+    else:
+        st.caption(f"Showing {len(jobs_df)} jobs (most recent first)")
+
+        for idx, job in jobs_df.iterrows():
+            cat_badge = {
+                "internship": "🎓 Internship",
+                "graduate": "🎯 Graduate",
+                "entry": "💼 Entry",
+                "mid": "🚀 Mid",
+            }.get(job["search_type"], job["search_type"] or "")
+
+            with st.expander(f"**{job['title']}** — {job['company']}  |  {job['location'] or 'N/A'}  |  {cat_badge}"):
+
+                # Skills as tags
+                skills = job["skills"]
+                if skills and isinstance(skills, list) and len(skills) > 0:
+                    st.markdown("**🛠 Skills Required:** " + "  •  ".join(skills))
+                elif skills and isinstance(skills, str):
+                    # Handle case where skills come as string representation
+                    st.markdown(f"**🛠 Skills Required:** {skills}")
+
+                if job["date_posted"]:
+                    st.caption(f"📅 Posted: {job['date_posted']}")
+
+                # Try to extract requirements section
+                if job["description"]:
+                    requirements = extract_requirements(job["description"])
+                    if requirements:
+                        st.markdown("**📋 What They're Looking For:**")
+                        st.text(requirements[:1500])
+                        st.divider()
+
+                    st.markdown("**Full Description:**")
+                    st.text(job["description"][:3000])
+                else:
+                    st.caption("No description available")
+
+
+# ---- TAB 2: COMPANIES ----
+with tab2:
+    companies_df = run_query(
+        f"""SELECT company, search_type, COUNT(*) AS job_count
+            FROM jobs {base_where}
+            GROUP BY company, search_type
+            ORDER BY job_count DESC
+            LIMIT 30""",
+        query_params
+    )
+
+    if not companies_df.empty:
+        fig = px.bar(
+            companies_df,
+            x="job_count",
+            y="company",
+            color="search_type",
+            orientation="h",
+            title="Top Companies Hiring — by Category",
+            labels={"job_count": "Number of Jobs", "company": "", "search_type": "Category"},
+            color_discrete_map={
+                "internship": "#636EFA",
+                "graduate": "#EF553B",
+                "entry": "#00CC96",
+                "mid": "#AB63FA",
+            },
+        )
+        fig.update_layout(
+            yaxis={"categoryorder": "total ascending"},
+            height=max(400, len(companies_df) * 25),
+            showlegend=True,
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+        # Also show as table
+        st.subheader("Company Details")
+        company_summary = run_query(
+            f"""SELECT company, COUNT(*) as total_jobs,
+                       COUNT(DISTINCT search_type) as categories,
+                       COUNT(DISTINCT location) as locations,
+                       array_agg(DISTINCT search_type) as types
+                FROM jobs {base_where}
+                GROUP BY company
+                ORDER BY total_jobs DESC
+                LIMIT 20""",
+            query_params
+        )
+        if not company_summary.empty:
+            st.dataframe(company_summary, use_container_width=True, hide_index=True)
+    else:
+        st.info("No company data for selected filters.")
+
+
+# ---- TAB 3: REQUIREMENTS OVERVIEW ----
+with tab3:
+    st.subheader("Most In-Demand Skills by Category")
+
+    skills_df = run_query(
+        f"""SELECT search_type, unnest(skills) AS skill, COUNT(*) AS demand
+            FROM jobs {base_where}
+            WHERE skills IS NOT NULL AND array_length(skills, 1) > 0
+            GROUP BY search_type, skill
+            ORDER BY demand DESC""",
+        query_params
+    )
+
+    if not skills_df.empty:
+        # Overall top skills
+        overall_skills = skills_df.groupby("skill")["demand"].sum().sort_values(ascending=False).head(20)
+
         fig_skills = px.bar(
-            top_skills,
+            overall_skills.reset_index(),
             x="demand",
             y="skill",
             orientation="h",
+            title="Top 20 Most Demanded Skills (across selected categories)",
+            labels={"demand": "Times Mentioned", "skill": ""},
             color="demand",
             color_continuous_scale="Viridis",
-            labels={"demand": "Job Count", "skill": "Skill"},
         )
         fig_skills.update_layout(
-            yaxis=dict(autorange="reversed"),
+            yaxis={"categoryorder": "total ascending"},
+            height=600,
             showlegend=False,
-            coloraxis_showscale=False,
-            height=500,
-            margin=dict(l=10, r=10, t=10, b=10),
         )
         st.plotly_chart(fig_skills, use_container_width=True)
 
-# ---- Jobs Over Time Line Chart (Plotly) ----
-with chart_right:
-    st.subheader("📈 New Jobs Per Day")
-    jobs_over_time = run_query(
-        f"SELECT first_seen::date AS day, COUNT(*) AS new_jobs "
-        f"FROM jobs "
-        f"{where_sql} "
-        f"GROUP BY day "
-        f"ORDER BY day"
-    )
-    if jobs_over_time.empty:
-        st.info("No data matches the current filters.")
+        # Per-category breakdown
+        st.subheader("Skills Breakdown by Category")
+        for cat in selected_categories:
+            cat_skills = skills_df[skills_df["search_type"] == cat].head(10)
+            if not cat_skills.empty:
+                cat_emoji = {"internship": "🎓", "graduate": "🎯", "entry": "💼", "mid": "🚀"}.get(cat, "📋")
+                st.markdown(f"**{cat_emoji} {cat.title()}** — Top skills:")
+                skill_text = "  •  ".join(
+                    f"{row['skill']} ({int(row['demand'])})"
+                    for _, row in cat_skills.iterrows()
+                )
+                st.markdown(skill_text)
+                st.caption("")
     else:
-        fig_time = px.line(
-            jobs_over_time,
-            x="day",
-            y="new_jobs",
-            markers=True,
-            labels={"new_jobs": "New Jobs", "day": "Date"},
+        st.info("No skill data for selected filters. Run the pipeline to extract skills from job descriptions.")
+
+
+# ============================================================
+# PIPELINE HEALTH (bottom)
+# ============================================================
+
+with st.expander("⚙️ Pipeline Health"):
+    try:
+        health_df = run_query(
+            """SELECT run_timestamp, status, jobs_found, jobs_new, errors
+               FROM run_logs
+               ORDER BY run_timestamp DESC
+               LIMIT 10"""
         )
-        fig_time.update_traces(
-            line=dict(width=3, color="#636EFA"),
-            marker=dict(size=8),
-        )
-        fig_time.update_layout(
-            height=500,
-            margin=dict(l=10, r=10, t=10, b=10),
-            hovermode="x unified",
-        )
-        st.plotly_chart(fig_time, use_container_width=True)
-
-
-# ============================================================
-# LOCATIONS ROW — Top Hiring Locations (full width)
-# ============================================================
-
-st.subheader("📍 Top Hiring Locations")
-top_locations = run_query(
-    f"SELECT location, COUNT(*) AS job_count "
-    f"FROM jobs "
-    f"WHERE location IS NOT NULL "
-    f"{('AND ' + ' AND '.join(where_clauses)) if where_clauses else ''} "
-    f"GROUP BY location "
-    f"ORDER BY job_count DESC "
-    f"LIMIT 10"
-)
-
-if top_locations.empty:
-    st.info("No location data available.")
-else:
-    fig_locations = px.bar(
-        top_locations,
-        x="job_count",
-        y="location",
-        orientation="h",
-        color="job_count",
-        color_continuous_scale="Tealrose",
-        labels={"job_count": "Job Count", "location": "Location"},
-    )
-    fig_locations.update_layout(
-        yaxis=dict(autorange="reversed"),
-        showlegend=False,
-        coloraxis_showscale=False,
-        height=400,
-        margin=dict(l=10, r=10, t=10, b=10),
-    )
-    st.plotly_chart(fig_locations, use_container_width=True)
-
-st.divider()
-
-
-# ============================================================
-# TABLES ROW — Top Companies + Pipeline Health
-# ============================================================
-
-table_left, table_right = st.columns(2)
-
-# ---- Top Hiring Companies ----
-with table_left:
-    st.subheader("🏢 Top Hiring Companies")
-    top_companies = run_query(
-        f"SELECT company, COUNT(*) AS total_jobs "
-        f"FROM jobs "
-        f"{where_sql} "
-        f"GROUP BY company "
-        f"ORDER BY total_jobs DESC "
-        f"LIMIT 10"
-    )
-    if top_companies.empty:
-        st.info("No data matches the current filters.")
-    else:
-        st.dataframe(top_companies, use_container_width=True)
-
-# ---- Pipeline Health (no filters — always shows all runs) ----
-with table_right:
-    st.subheader("🩺 Recent Pipeline Runs")
-    health = run_query(
-        "SELECT run_timestamp, status, jobs_found, jobs_new, errors "
-        "FROM run_logs ORDER BY run_timestamp DESC LIMIT 10"
-    )
-    if health.empty:
-        st.info("No pipeline runs recorded yet.")
-    else:
-        st.dataframe(health, use_container_width=True)
-
-
-# ============================================================
-# FOOTER
-# ============================================================
-
-st.divider()
-st.caption(
-    "Data collected by Job Market Intelligence Pipeline · "
-    "Dashboard refreshes cached data every hour · "
-    "Charts powered by Plotly"
-)
+        if health_df.empty:
+            st.caption("No pipeline runs recorded yet.")
+        else:
+            st.dataframe(health_df, use_container_width=True, hide_index=True)
+    except Exception as e:
+        st.caption(f"Could not load pipeline health: {e}")

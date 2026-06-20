@@ -1,24 +1,8 @@
-# Secrets
 .env
-
-# Virtual environment
 venv/
-
-# Python cache
 __pycache__/
 *.pyc
-
-# Logs (local only — not needed in repo)
 logs/
-
-# Debug files
 debug_card.py
-debug_page.html
-
-# OS junk
 .DS_Store
-Thumbs.db
-
-# IDE settings
-.vscode/
-.idea/
+*.egg-info/

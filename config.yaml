@@ -1,26 +1,51 @@
-# ===================================
-# Job Market Pipeline Configuration
-# ===================================
-
-search_type: "internship"
-
-keywords:
-  - "Software Engineer Intern"
-  - "Data Science Intern"
-  - "Machine Learning Intern"
-  - "Placement Year"
-  - "Industrial Placement"
+# config.yaml — Job Market Pipeline Configuration
+# ============================================================
+# Multi-category search: Graduate, Entry-Level, Internship, Mid-Level
+# Each profile searches LinkedIn with different keywords & filters
+# ============================================================
 
 location: "United Kingdom"
-
-job_type: "any"
-
 skill_dictionary: "data_science"
-
-platform: "linkedin"
-
 max_pages: 4
 
-alerts:
-  enabled: true
-  channel: "discord"
+# ---- Search Profiles ----
+# Each profile runs as a separate search batch.
+# search_type is stored in the database for dashboard filtering.
+
+search_profiles:
+
+  - name: "Internship / Placement"
+    search_type: "internship"
+    keywords:
+      - "Software Engineer Intern"
+      - "Data Science Intern"
+      - "Machine Learning Intern"
+      - "Placement Year"
+      - "Industrial Placement"
+
+  - name: "Graduate"
+    search_type: "graduate"
+    keywords:
+      - "Graduate Software Engineer"
+      - "Graduate Data Scientist"
+      - "Graduate Scheme Technology"
+      - "Graduate Developer"
+      - "New Grad Engineer"
+
+  - name: "Entry Level"
+    search_type: "entry"
+    keywords:
+      - "Junior Software Engineer"
+      - "Junior Data Scientist"
+      - "Junior Developer"
+      - "Entry Level Engineer"
+      - "Junior Machine Learning"
+
+  - name: "Mid Level"
+    search_type: "mid"
+    keywords:
+      - "Software Engineer"
+      - "Data Scientist"
+      - "Machine Learning Engineer"
+      - "Backend Engineer"
+      - "Full Stack Developer"

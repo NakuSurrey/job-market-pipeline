@@ -1,0 +1,23 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# System deps for curl-cffi and psycopg2
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libcurl4-openssl-dev libssl-dev libpq-dev gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+# Python deps
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Download spaCy model
+RUN python -m spacy download en_core_web_sm
+
+# Copy all pipeline code
+COPY main.py .
+COPY config.yaml .
+COPY src/ ./src/
+COPY skill_dicts/ ./skill_dicts/
+
+CMD ["python", "main.py"]
